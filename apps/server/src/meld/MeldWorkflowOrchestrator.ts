@@ -123,7 +123,12 @@ export function createMeldWorkflowTasksFromPlan(planMarkdown: string): MeldWorkf
     .split("\n")
     .map((line) => line.trim())
     .filter((line) => /^([-*]\s+|\d+\.\s+)/.test(line))
-    .map((line) => line.replace(/^[-*]\s+/, "").replace(/^\d+\.\s+/, "").trim())
+    .map((line) =>
+      line
+        .replace(/^[-*]\s+/, "")
+        .replace(/^\d+\.\s+/, "")
+        .trim(),
+    )
     .filter((line) => line.length > 0);
   const workerLines = lines.length > 0 ? lines : ["Implement the accepted plan."];
   const tasks: MeldWorkflowTask[] = [
@@ -178,9 +183,7 @@ export function createMeldWorkflowTasksFromPlan(planMarkdown: string): MeldWorkf
   return tasks;
 }
 
-export function selectMeldModelForRole(
-  input: MeldRoleSelectionInput,
-): ModelSelection | undefined {
+export function selectMeldModelForRole(input: MeldRoleSelectionInput): ModelSelection | undefined {
   const decision = decideMeldRoleRoute({
     settings: input.settings,
     role: input.role,

@@ -4,6 +4,7 @@ import type {
   MeldWorkflowTask,
   ModelSelection,
 } from "@t3tools/contracts";
+import { MELD_ROLE_LABELS } from "./MeldWorkflowExperience.logic";
 
 export type MeldWorkflowBoardTone = "neutral" | "active" | "success" | "warning" | "danger";
 
@@ -17,22 +18,12 @@ export interface MeldWorkflowBoardItem {
   readonly modelLabel: string | null;
 }
 
-const ROLE_LABELS: Record<MeldWorkflowRole, string> = {
-  architect: "Planner",
-  code_mapper: "Mapper",
-  worker: "Worker",
-  reviewer: "Reviewer",
-  docs_researcher: "Docs",
-  qa_verifier: "Verifier",
-  repair: "Repair",
-};
-
 export function buildMeldWorkflowBoardItems(
   snapshot: MeldWorkflowSnapshot,
 ): MeldWorkflowBoardItem[] {
   return snapshot.tasks.map((task) => ({
     id: task.id,
-    label: `${ROLE_LABELS[task.role]} · ${task.title}`,
+    label: `${MELD_ROLE_LABELS[task.role]} · ${task.title}`,
     role: task.role,
     status: task.status,
     tone: toneForTask(task),

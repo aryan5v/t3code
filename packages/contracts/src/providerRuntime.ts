@@ -1048,16 +1048,14 @@ const ProviderRuntimeMeldPlanProposedEvent = Schema.Struct({
   type: MeldPlanProposedType,
   payload: MeldPlanProposedPayload,
 });
-export type ProviderRuntimeMeldPlanProposedEvent =
-  typeof ProviderRuntimeMeldPlanProposedEvent.Type;
+export type ProviderRuntimeMeldPlanProposedEvent = typeof ProviderRuntimeMeldPlanProposedEvent.Type;
 
 const ProviderRuntimeMeldTaskAssignedEvent = Schema.Struct({
   ...ProviderRuntimeEventBase.fields,
   type: MeldTaskAssignedType,
   payload: MeldTaskAssignedPayload,
 });
-export type ProviderRuntimeMeldTaskAssignedEvent =
-  typeof ProviderRuntimeMeldTaskAssignedEvent.Type;
+export type ProviderRuntimeMeldTaskAssignedEvent = typeof ProviderRuntimeMeldTaskAssignedEvent.Type;
 
 const ProviderRuntimeMeldTaskCompletedEvent = Schema.Struct({
   ...ProviderRuntimeEventBase.fields,

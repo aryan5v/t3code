@@ -6,11 +6,7 @@ import { TrimmedNonEmptyString, TrimmedString } from "./baseSchemas.ts";
 import { DEFAULT_GIT_TEXT_GENERATION_MODEL, ProviderOptionSelections } from "./model.ts";
 import { ModelSelection, ProviderApprovalPolicy, ProviderSandboxMode } from "./orchestration.ts";
 import { ProviderInstanceConfig, ProviderInstanceId } from "./providerInstance.ts";
-import {
-  MeldWorkflowMode,
-  MeldWorkflowModelTier,
-  MeldWorkflowRole,
-} from "./meldWorkflow.ts";
+import { MeldWorkflowMode, MeldWorkflowModelTier, MeldWorkflowRole } from "./meldWorkflow.ts";
 
 // ── Client Settings (local-only) ───────────────────────────────
 

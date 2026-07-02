@@ -159,7 +159,9 @@ describe("MeldWorkflowOrchestrator", () => {
     };
 
     expect(shouldTriggerMeldRepair({ review, repairAttempts: 0, settings: settings() })).toBe(true);
-    expect(shouldTriggerMeldRepair({ review, repairAttempts: 1, settings: settings() })).toBe(false);
+    expect(shouldTriggerMeldRepair({ review, repairAttempts: 1, settings: settings() })).toBe(
+      false,
+    );
   });
 
   it("creates role-specific prompts for planner and reviewer", () => {

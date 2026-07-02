@@ -301,9 +301,7 @@ function scoreCandidate(
   const cost = DRIVER_COST[driverKey] ?? 0.55;
   const pressure = quotaPressure(candidate.quotaState, input.settings.quotaPolicy);
   const priority =
-    candidate.priority ??
-    input.settings.providerOverrides[candidate.instanceId]?.priority ??
-    0;
+    candidate.priority ?? input.settings.providerOverrides[candidate.instanceId]?.priority ?? 0;
   const continuityBonus =
     input.taskImportance === "critical" ? 0.01 : input.taskImportance === "high" ? 0.04 : 0.08;
   const currentBonus = candidate.instanceId === input.currentInstanceId ? continuityBonus : 0;
@@ -379,10 +377,7 @@ export function candidateModelSelection(input: {
   readonly candidateDriverKind: ProviderDriverKind;
   readonly currentDriverKind: ProviderDriverKind;
 }): ModelSelection {
-  if (
-    input.requested !== undefined &&
-    input.candidateDriverKind === input.currentDriverKind
-  ) {
+  if (input.requested !== undefined && input.candidateDriverKind === input.currentDriverKind) {
     return { ...input.requested, instanceId: input.candidateInstanceId };
   }
   return {

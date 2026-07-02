@@ -1,15 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import {
-  IsoDateTime,
-  ThreadId,
-  TrimmedNonEmptyString,
-} from "./baseSchemas.ts";
-import {
-  ModelSelection,
-  ProviderApprovalPolicy,
-  ProviderSandboxMode,
-} from "./orchestration.ts";
+import { IsoDateTime, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ModelSelection, ProviderApprovalPolicy, ProviderSandboxMode } from "./orchestration.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 
 export const MeldWorkflowMode = Schema.Literals(["guided", "auto", "manual"]);
@@ -157,7 +149,9 @@ export const MeldWorkflowTask = Schema.Struct({
   changedFiles: Schema.Array(TrimmedNonEmptyString).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
-  checksRun: Schema.Array(TrimmedNonEmptyString).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  checksRun: Schema.Array(TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
   knownFailures: Schema.Array(TrimmedNonEmptyString).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
