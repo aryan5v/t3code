@@ -1,11 +1,13 @@
-# T3 Code
+# Meld Code
 
-T3 Code is a minimal web GUI for coding agents (currently Codex, Claude, Cursor, and OpenCode, more coming soon).
+Meld Code is a multi-provider coding-agent shell forked from T3 Code. It keeps the local provider/session foundation for Codex, Claude, Cursor, OpenCode, and compatible backends, then adds Meld Smart Mode for quota-aware routing and verification receipts.
+
+This fork preserves upstream T3 Code attribution and MIT licensing while the product surface is rebranded to Meld Code.
 
 ## Installation
 
 > [!WARNING]
-> T3 Code currently supports Codex, Claude, Cursor, and OpenCode.
+> Meld Code currently supports Codex, Claude, Cursor, and OpenCode.
 > Install and authenticate at least one provider before use:
 >
 > - Codex: install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`
@@ -16,32 +18,22 @@ T3 Code is a minimal web GUI for coding agents (currently Codex, Claude, Cursor,
 ### Run without installing
 
 ```bash
-npx t3@latest
+pnpm --filter t3 start
 ```
 
-Tip: Use `npx t3@latest --help` for the full CLI reference.
+Tip: the server package still exposes a `t3` compatibility binary while Meld Code packaging settles.
 
 ### Desktop app
 
-Install the latest version of the desktop app from [GitHub Releases](https://github.com/pingdotgg/t3code/releases), or from your favorite package registry:
+Desktop packaging is inherited from upstream T3 Code. Meld Code release packaging should use the fork repository and the Meld Code product name.
 
-#### Windows (`winget`)
+## Meld Smart Mode
 
-```bash
-winget install T3Tools.T3Code
-```
+Meld Smart Mode sits above `ProviderService.sendTurn` and chooses the best active provider session for each turn. It scores candidate providers by task importance, normalized quota pressure, provider strength, cost, explicit priority overrides, and recent routing context. Near-exhausted quota windows are avoided automatically unless the user pins a provider.
 
-#### macOS (Homebrew)
+The router emits `meld.routing.decision` receipts for every routed turn and `model.rerouted` when it moves a turn away from the current provider. Quota snapshots can come from provider runtime events, manual settings overrides, or CodexBar-style usage windows.
 
-```bash
-brew install --cask t3-code
-```
-
-#### Arch Linux (AUR)
-
-```bash
-yay -S t3code-bin
-```
+See [Meld Code architecture](./docs/meld-code.md).
 
 ## Some notes
 
@@ -63,7 +55,7 @@ There's no public docs site yet, checkout the miscellaneous markdown files in [d
 
 ### Install `vp`
 
-T3 Code uses Vite+ so you'll need to install the global `vp` command-line tool.
+Meld Code currently inherits T3 Code's Vite+ tooling, so you'll need to install the global `vp` command-line tool for the full upstream workflow.
 
 #### macOS / Linux
 

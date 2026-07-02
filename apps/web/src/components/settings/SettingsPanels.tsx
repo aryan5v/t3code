@@ -1,4 +1,13 @@
-import { ArchiveIcon, ArchiveX, LoaderIcon, PlusIcon, RefreshCwIcon } from "lucide-react";
+import {
+  ArchiveIcon,
+  ArchiveX,
+  GitBranchIcon,
+  LoaderIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  RouteIcon,
+  UsersIcon,
+} from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useAtomValue } from "@effect/atom-react";
@@ -1268,6 +1277,32 @@ export function ProviderSettingsPanel() {
 
   return (
     <SettingsPageContainer>
+      <SettingsSection title="Provider Accounts">
+        <div className="grid gap-2 rounded-md border border-border/70 bg-muted/20 p-3 text-xs leading-5 text-muted-foreground md:grid-cols-3">
+          <div className="grid grid-cols-[1rem_minmax(0,1fr)] gap-2">
+            <UsersIcon className="mt-0.5 size-4 text-foreground/70" />
+            <div>
+              <div className="font-medium text-foreground">Same provider, many accounts</div>
+              Add instances such as Codex Work, Codex Personal, Claude Max, or OpenCode Local.
+            </div>
+          </div>
+          <div className="grid grid-cols-[1rem_minmax(0,1fr)] gap-2">
+            <GitBranchIcon className="mt-0.5 size-4 text-foreground/70" />
+            <div>
+              <div className="font-medium text-foreground">Codex shadow home</div>
+              Use shared CODEX_HOME for sessions and Shadow home path for account-specific auth.
+            </div>
+          </div>
+          <div className="grid grid-cols-[1rem_minmax(0,1fr)] gap-2">
+            <RouteIcon className="mt-0.5 size-4 text-foreground/70" />
+            <div>
+              <div className="font-medium text-foreground">Role-aware routing</div>
+              Meld can use one account for planning, another for workers, and another for review.
+            </div>
+          </div>
+        </div>
+      </SettingsSection>
+
       <SettingsSection
         title="Providers"
         headerAction={

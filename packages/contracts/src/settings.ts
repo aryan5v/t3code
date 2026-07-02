@@ -4,8 +4,9 @@ import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import { TrimmedNonEmptyString, TrimmedString } from "./baseSchemas.ts";
 import { DEFAULT_GIT_TEXT_GENERATION_MODEL, ProviderOptionSelections } from "./model.ts";
-import { ModelSelection } from "./orchestration.ts";
+import { ModelSelection, ProviderApprovalPolicy, ProviderSandboxMode } from "./orchestration.ts";
 import { ProviderInstanceConfig, ProviderInstanceId } from "./providerInstance.ts";
+import { MeldWorkflowMode, MeldWorkflowModelTier, MeldWorkflowRole } from "./meldWorkflow.ts";
 
 // ── Client Settings (local-only) ───────────────────────────────
 
@@ -325,7 +326,7 @@ export const OpenCodeSettings = makeProviderSettingsSchema(
       Schema.withDecodingDefault(Effect.succeed("")),
       Schema.annotateKey({
         title: "Server URL",
-        description: "Leave blank to let T3 Code spawn the server when needed.",
+        description: "Leave blank to let Meld Code spawn the server when needed.",
         providerSettingsForm: {
           placeholder: "http://127.0.0.1:4096",
           clearWhenEmpty: "omit",
@@ -360,6 +361,88 @@ export const ObservabilitySettings = Schema.Struct({
   otlpMetricsUrl: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
 });
 export type ObservabilitySettings = typeof ObservabilitySettings.Type;
+
+export const MeldRoutingPolicy = Schema.Literals(["cost_saver", "balanced", "quality_first"]);
+export type MeldRoutingPolicy = typeof MeldRoutingPolicy.Type;
+
+export const MeldQuotaPolicy = Schema.Literals(["conserve", "use_available", "manual"]);
+export type MeldQuotaPolicy = typeof MeldQuotaPolicy.Type;
+
+export const MeldVerificationPolicy = Schema.Literals(["off", "important_only", "always"]);
+export type MeldVerificationPolicy = typeof MeldVerificationPolicy.Type;
+
+export const MeldProviderOverride = Schema.Struct({
+  priority: Schema.Number.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
+  cooldownUntil: Schema.optionalKey(TrimmedString),
+  maxParallelTurns: Schema.optionalKey(Schema.Int),
+  allowVerification: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  allowRepair: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  quotaBuckets: Schema.optionalKey(Schema.Unknown),
+});
+export type MeldProviderOverride = typeof MeldProviderOverride.Type;
+
+export const MeldWorkflowRoleConfig = Schema.Struct({
+  enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  modelTier: MeldWorkflowModelTier.pipe(
+    Schema.withDecodingDefault(Effect.succeed("economy" as const)),
+  ),
+  providerAllowlist: Schema.Array(ProviderInstanceId).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  providerDenylist: Schema.Array(ProviderInstanceId).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  sandboxMode: ProviderSandboxMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed("workspace-write" as const)),
+  ),
+  approvalPolicy: ProviderApprovalPolicy.pipe(
+    Schema.withDecodingDefault(Effect.succeed("on-failure" as const)),
+  ),
+  maxParallel: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(
+    Schema.withDecodingDefault(Effect.succeed(1)),
+  ),
+  invocationInstructions: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+});
+export type MeldWorkflowRoleConfig = typeof MeldWorkflowRoleConfig.Type;
+
+export const MeldWorkflowSettings = Schema.Struct({
+  mode: MeldWorkflowMode.pipe(Schema.withDecodingDefault(Effect.succeed("guided" as const))),
+  maxParallelWorkers: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 12 })).pipe(
+    Schema.withDecodingDefault(Effect.succeed(3)),
+  ),
+  maxDepth: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1 })).pipe(
+    Schema.withDecodingDefault(Effect.succeed(1)),
+  ),
+  quotaWarnRemainingFraction: Schema.Number.check(
+    Schema.isBetween({ minimum: 0, maximum: 1 }),
+  ).pipe(Schema.withDecodingDefault(Effect.succeed(0.1))),
+  quotaHardRouteRemainingFraction: Schema.Number.check(
+    Schema.isBetween({ minimum: 0, maximum: 1 }),
+  ).pipe(Schema.withDecodingDefault(Effect.succeed(0.05))),
+  allowRepair: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  roles: Schema.Record(Schema.String, MeldWorkflowRoleConfig).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
+});
+export type MeldWorkflowSettings = typeof MeldWorkflowSettings.Type;
+
+export const MeldSettings = Schema.Struct({
+  smartMode: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  routingPolicy: MeldRoutingPolicy.pipe(
+    Schema.withDecodingDefault(Effect.succeed("balanced" as const)),
+  ),
+  quotaPolicy: MeldQuotaPolicy.pipe(
+    Schema.withDecodingDefault(Effect.succeed("conserve" as const)),
+  ),
+  verification: MeldVerificationPolicy.pipe(
+    Schema.withDecodingDefault(Effect.succeed("important_only" as const)),
+  ),
+  providerOverrides: Schema.Record(ProviderInstanceId, MeldProviderOverride).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
+  workflow: MeldWorkflowSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+});
+export type MeldSettings = typeof MeldSettings.Type;
 
 export const DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL = Duration.seconds(30);
 
@@ -408,6 +491,7 @@ export const ServerSettings = Schema.Struct({
   providerInstances: Schema.Record(ProviderInstanceId, ProviderInstanceConfig).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
+  meld: MeldSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   observability: ObservabilitySettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
 });
 export type ServerSettings = typeof ServerSettings.Type;
@@ -510,6 +594,52 @@ export const ServerSettingsPatch = Schema.Struct({
   newWorktreesStartFromOrigin: Schema.optionalKey(Schema.Boolean),
   addProjectBaseDirectory: Schema.optionalKey(TrimmedString),
   textGenerationModelSelection: Schema.optionalKey(ModelSelectionPatch),
+  meld: Schema.optionalKey(
+    Schema.Struct({
+      smartMode: Schema.optionalKey(Schema.Boolean),
+      routingPolicy: Schema.optionalKey(MeldRoutingPolicy),
+      quotaPolicy: Schema.optionalKey(MeldQuotaPolicy),
+      verification: Schema.optionalKey(MeldVerificationPolicy),
+      workflow: Schema.optionalKey(
+        Schema.Struct({
+          mode: Schema.optionalKey(MeldWorkflowMode),
+          maxParallelWorkers: Schema.optionalKey(Schema.Int),
+          maxDepth: Schema.optionalKey(Schema.Int),
+          quotaWarnRemainingFraction: Schema.optionalKey(Schema.Number),
+          quotaHardRouteRemainingFraction: Schema.optionalKey(Schema.Number),
+          allowRepair: Schema.optionalKey(Schema.Boolean),
+          roles: Schema.optionalKey(
+            Schema.Record(
+              Schema.String,
+              Schema.Struct({
+                enabled: Schema.optionalKey(Schema.Boolean),
+                modelTier: Schema.optionalKey(MeldWorkflowModelTier),
+                providerAllowlist: Schema.optionalKey(Schema.Array(ProviderInstanceId)),
+                providerDenylist: Schema.optionalKey(Schema.Array(ProviderInstanceId)),
+                sandboxMode: Schema.optionalKey(ProviderSandboxMode),
+                approvalPolicy: Schema.optionalKey(ProviderApprovalPolicy),
+                maxParallel: Schema.optionalKey(Schema.Int),
+                invocationInstructions: Schema.optionalKey(TrimmedString),
+              }),
+            ),
+          ),
+        }),
+      ),
+      providerOverrides: Schema.optionalKey(
+        Schema.Record(
+          ProviderInstanceId,
+          Schema.Struct({
+            priority: Schema.optionalKey(Schema.Number),
+            cooldownUntil: Schema.optionalKey(TrimmedString),
+            maxParallelTurns: Schema.optionalKey(Schema.Int),
+            allowVerification: Schema.optionalKey(Schema.Boolean),
+            allowRepair: Schema.optionalKey(Schema.Boolean),
+            quotaBuckets: Schema.optionalKey(Schema.Unknown),
+          }),
+        ),
+      ),
+    }),
+  ),
   observability: Schema.optionalKey(
     Schema.Struct({
       otlpTracesUrl: Schema.optionalKey(TrimmedString),

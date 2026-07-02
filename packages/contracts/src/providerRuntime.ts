@@ -13,6 +13,7 @@ import {
   TrimmedNonEmptyString,
   TurnId,
 } from "./baseSchemas.ts";
+import { MeldReviewVerdict, MeldWorkflowMode, MeldWorkflowRole } from "./meldWorkflow.ts";
 import { ProviderInstanceId, ProviderDriverKind } from "./providerInstance.ts";
 
 const TrimmedNonEmptyStringSchema = TrimmedNonEmptyString;
@@ -188,6 +189,14 @@ const ProviderRuntimeEventType = Schema.Literals([
   "mcp.status.updated",
   "mcp.oauth.completed",
   "model.rerouted",
+  "meld.routing.decision",
+  "meld.verification.completed",
+  "meld.workflow.started",
+  "meld.plan.proposed",
+  "meld.task.assigned",
+  "meld.task.completed",
+  "meld.agent.rerouted",
+  "meld.review.completed",
   "config.warning",
   "deprecation.notice",
   "files.persisted",
@@ -238,6 +247,14 @@ const AccountRateLimitsUpdatedType = Schema.Literal("account.rate-limits.updated
 const McpStatusUpdatedType = Schema.Literal("mcp.status.updated");
 const McpOauthCompletedType = Schema.Literal("mcp.oauth.completed");
 const ModelReroutedType = Schema.Literal("model.rerouted");
+const MeldRoutingDecisionType = Schema.Literal("meld.routing.decision");
+const MeldVerificationCompletedType = Schema.Literal("meld.verification.completed");
+const MeldWorkflowStartedType = Schema.Literal("meld.workflow.started");
+const MeldPlanProposedType = Schema.Literal("meld.plan.proposed");
+const MeldTaskAssignedType = Schema.Literal("meld.task.assigned");
+const MeldTaskCompletedType = Schema.Literal("meld.task.completed");
+const MeldAgentReroutedType = Schema.Literal("meld.agent.rerouted");
+const MeldReviewCompletedType = Schema.Literal("meld.review.completed");
 const ConfigWarningType = Schema.Literal("config.warning");
 const DeprecationNoticeType = Schema.Literal("deprecation.notice");
 const FilesPersistedType = Schema.Literal("files.persisted");
@@ -557,6 +574,87 @@ const ModelReroutedPayload = Schema.Struct({
   reason: TrimmedNonEmptyStringSchema,
 });
 export type ModelReroutedPayload = typeof ModelReroutedPayload.Type;
+
+const MeldRoutingDecisionPayload = Schema.Struct({
+  chosenProviderInstanceId: ProviderInstanceId,
+  chosenModel: TrimmedNonEmptyStringSchema,
+  requestedProviderInstanceId: Schema.optional(ProviderInstanceId),
+  requestedModel: Schema.optional(TrimmedNonEmptyStringSchema),
+  taskImportance: Schema.Literals(["low", "normal", "high", "critical"]),
+  policy: TrimmedNonEmptyStringSchema,
+  quotaPolicy: TrimmedNonEmptyStringSchema,
+  reasons: Schema.Array(TrimmedNonEmptyStringSchema),
+  candidates: Schema.Array(Schema.Unknown),
+});
+export type MeldRoutingDecisionPayload = typeof MeldRoutingDecisionPayload.Type;
+
+const MeldVerificationCompletedPayload = Schema.Struct({
+  verifierProviderInstanceId: ProviderInstanceId,
+  passed: Schema.Boolean,
+  confidence: Schema.Number,
+  critique: Schema.optional(TrimmedNonEmptyStringSchema),
+});
+export type MeldVerificationCompletedPayload = typeof MeldVerificationCompletedPayload.Type;
+
+const MeldWorkflowStartedPayload = Schema.Struct({
+  workflowId: TrimmedNonEmptyStringSchema,
+  mode: MeldWorkflowMode,
+  goal: TrimmedNonEmptyStringSchema,
+  plannerProviderInstanceId: Schema.optional(ProviderInstanceId),
+  plannerModel: Schema.optional(TrimmedNonEmptyStringSchema),
+});
+export type MeldWorkflowStartedPayload = typeof MeldWorkflowStartedPayload.Type;
+
+const MeldPlanProposedPayload = Schema.Struct({
+  workflowId: TrimmedNonEmptyStringSchema,
+  planMarkdown: TrimmedNonEmptyStringSchema,
+  taskCount: NonNegativeInt,
+  plannerProviderInstanceId: Schema.optional(ProviderInstanceId),
+});
+export type MeldPlanProposedPayload = typeof MeldPlanProposedPayload.Type;
+
+const MeldTaskAssignedPayload = Schema.Struct({
+  workflowId: TrimmedNonEmptyStringSchema,
+  taskId: TrimmedNonEmptyStringSchema,
+  role: MeldWorkflowRole,
+  title: TrimmedNonEmptyStringSchema,
+  providerInstanceId: ProviderInstanceId,
+  model: TrimmedNonEmptyStringSchema,
+});
+export type MeldTaskAssignedPayload = typeof MeldTaskAssignedPayload.Type;
+
+const MeldTaskCompletedPayload = Schema.Struct({
+  workflowId: TrimmedNonEmptyStringSchema,
+  taskId: TrimmedNonEmptyStringSchema,
+  status: Schema.Literals(["completed", "failed", "blocked"]),
+  summary: Schema.optional(TrimmedNonEmptyStringSchema),
+  changedFiles: Schema.Array(TrimmedNonEmptyStringSchema),
+  checksRun: Schema.Array(TrimmedNonEmptyStringSchema),
+  knownFailures: Schema.Array(TrimmedNonEmptyStringSchema),
+});
+export type MeldTaskCompletedPayload = typeof MeldTaskCompletedPayload.Type;
+
+const MeldAgentReroutedPayload = Schema.Struct({
+  workflowId: TrimmedNonEmptyStringSchema,
+  taskId: Schema.optional(TrimmedNonEmptyStringSchema),
+  role: MeldWorkflowRole,
+  fromProviderInstanceId: Schema.optional(ProviderInstanceId),
+  toProviderInstanceId: ProviderInstanceId,
+  fromModel: Schema.optional(TrimmedNonEmptyStringSchema),
+  toModel: TrimmedNonEmptyStringSchema,
+  reason: TrimmedNonEmptyStringSchema,
+  handoff: Schema.Unknown,
+});
+export type MeldAgentReroutedPayload = typeof MeldAgentReroutedPayload.Type;
+
+const MeldReviewCompletedPayload = Schema.Struct({
+  workflowId: TrimmedNonEmptyStringSchema,
+  reviewerProviderInstanceId: ProviderInstanceId,
+  verdict: MeldReviewVerdict,
+  findings: Schema.Array(TrimmedNonEmptyStringSchema),
+  repairTaskId: Schema.optional(TrimmedNonEmptyStringSchema),
+});
+export type MeldReviewCompletedPayload = typeof MeldReviewCompletedPayload.Type;
 
 const ConfigWarningPayload = Schema.Struct({
   summary: TrimmedNonEmptyStringSchema,
@@ -921,6 +1019,68 @@ const ProviderRuntimeModelReroutedEvent = Schema.Struct({
 });
 export type ProviderRuntimeModelReroutedEvent = typeof ProviderRuntimeModelReroutedEvent.Type;
 
+const ProviderRuntimeMeldRoutingDecisionEvent = Schema.Struct({
+  ...ProviderRuntimeEventBase.fields,
+  type: MeldRoutingDecisionType,
+  payload: MeldRoutingDecisionPayload,
+});
+export type ProviderRuntimeMeldRoutingDecisionEvent =
+  typeof ProviderRuntimeMeldRoutingDecisionEvent.Type;
+
+const ProviderRuntimeMeldVerificationCompletedEvent = Schema.Struct({
+  ...ProviderRuntimeEventBase.fields,
+  type: MeldVerificationCompletedType,
+  payload: MeldVerificationCompletedPayload,
+});
+export type ProviderRuntimeMeldVerificationCompletedEvent =
+  typeof ProviderRuntimeMeldVerificationCompletedEvent.Type;
+
+const ProviderRuntimeMeldWorkflowStartedEvent = Schema.Struct({
+  ...ProviderRuntimeEventBase.fields,
+  type: MeldWorkflowStartedType,
+  payload: MeldWorkflowStartedPayload,
+});
+export type ProviderRuntimeMeldWorkflowStartedEvent =
+  typeof ProviderRuntimeMeldWorkflowStartedEvent.Type;
+
+const ProviderRuntimeMeldPlanProposedEvent = Schema.Struct({
+  ...ProviderRuntimeEventBase.fields,
+  type: MeldPlanProposedType,
+  payload: MeldPlanProposedPayload,
+});
+export type ProviderRuntimeMeldPlanProposedEvent = typeof ProviderRuntimeMeldPlanProposedEvent.Type;
+
+const ProviderRuntimeMeldTaskAssignedEvent = Schema.Struct({
+  ...ProviderRuntimeEventBase.fields,
+  type: MeldTaskAssignedType,
+  payload: MeldTaskAssignedPayload,
+});
+export type ProviderRuntimeMeldTaskAssignedEvent = typeof ProviderRuntimeMeldTaskAssignedEvent.Type;
+
+const ProviderRuntimeMeldTaskCompletedEvent = Schema.Struct({
+  ...ProviderRuntimeEventBase.fields,
+  type: MeldTaskCompletedType,
+  payload: MeldTaskCompletedPayload,
+});
+export type ProviderRuntimeMeldTaskCompletedEvent =
+  typeof ProviderRuntimeMeldTaskCompletedEvent.Type;
+
+const ProviderRuntimeMeldAgentReroutedEvent = Schema.Struct({
+  ...ProviderRuntimeEventBase.fields,
+  type: MeldAgentReroutedType,
+  payload: MeldAgentReroutedPayload,
+});
+export type ProviderRuntimeMeldAgentReroutedEvent =
+  typeof ProviderRuntimeMeldAgentReroutedEvent.Type;
+
+const ProviderRuntimeMeldReviewCompletedEvent = Schema.Struct({
+  ...ProviderRuntimeEventBase.fields,
+  type: MeldReviewCompletedType,
+  payload: MeldReviewCompletedPayload,
+});
+export type ProviderRuntimeMeldReviewCompletedEvent =
+  typeof ProviderRuntimeMeldReviewCompletedEvent.Type;
+
 const ProviderRuntimeConfigWarningEvent = Schema.Struct({
   ...ProviderRuntimeEventBase.fields,
   type: ConfigWarningType,
@@ -1007,6 +1167,14 @@ export const ProviderRuntimeEventV2 = Schema.Union([
   ProviderRuntimeMcpStatusUpdatedEvent,
   ProviderRuntimeMcpOauthCompletedEvent,
   ProviderRuntimeModelReroutedEvent,
+  ProviderRuntimeMeldRoutingDecisionEvent,
+  ProviderRuntimeMeldVerificationCompletedEvent,
+  ProviderRuntimeMeldWorkflowStartedEvent,
+  ProviderRuntimeMeldPlanProposedEvent,
+  ProviderRuntimeMeldTaskAssignedEvent,
+  ProviderRuntimeMeldTaskCompletedEvent,
+  ProviderRuntimeMeldAgentReroutedEvent,
+  ProviderRuntimeMeldReviewCompletedEvent,
   ProviderRuntimeConfigWarningEvent,
   ProviderRuntimeDeprecationNoticeEvent,
   ProviderRuntimeFilesPersistedEvent,

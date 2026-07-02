@@ -3,6 +3,7 @@ import { SidebarInset } from "./ui/sidebar";
 import { isElectron } from "../env";
 import { cn } from "~/lib/utils";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
+import { MeldWorkflowKickoff } from "./meld/MeldWorkflowKickoff";
 
 export function NoActiveThreadState() {
   return (
@@ -28,10 +29,13 @@ export function NoActiveThreadState() {
           )}
         </header>
 
-        <Empty className="flex-1">
-          <div className="w-full max-w-lg px-8 py-12">
+        <Empty className="flex-1 overflow-y-auto">
+          <MeldWorkflowKickoff />
+          <div className="w-full max-w-lg px-8 pb-12 pt-2">
             <EmptyHeader className="max-w-none">
-              <EmptyTitle className="text-foreground text-xl">Pick a thread to continue</EmptyTitle>
+              <EmptyTitle className="text-foreground text-sm">
+                Or pick a thread to continue
+              </EmptyTitle>
               <EmptyDescription className="mt-2 text-sm text-muted-foreground/78">
                 Select an existing thread or create a new one to get started.
               </EmptyDescription>
