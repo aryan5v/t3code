@@ -1,5 +1,8 @@
 import {
   DEFAULT_MODEL_BY_PROVIDER,
+  MELD_AGENT_ROLE_DEFINITIONS,
+  type MeldWorkflowHandoffPacket,
+  type MeldWorkflowRole,
   type MeldSettings,
   type ModelSelection,
   type ProviderDriverKind,
@@ -59,6 +62,8 @@ export interface MeldRoutingDecision {
   readonly candidates: ReadonlyArray<MeldScoredCandidate>;
   readonly skipped: ReadonlyArray<MeldSkippedCandidate>;
 }
+
+export type MeldQuotaRisk = "ok" | "warn" | "hard-route";
 
 const DRIVER_QUALITY: Partial<Record<string, number>> = {
   codex: 0.92,
@@ -141,6 +146,7 @@ export function decideMeldRoute(input: {
   const current = eligible.find((candidate) => candidate.instanceId === input.currentInstanceId);
   const currentScore = scored.find((candidate) => candidate.instanceId === input.currentInstanceId);
   const shouldKeepCurrent =
+    input.settings.routingPolicy !== "cost_saver" &&
     current !== undefined &&
     currentScore !== undefined &&
     currentScore.score >= scored[0]!.score - 0.05 &&
@@ -157,6 +163,37 @@ export function decideMeldRoute(input: {
     candidates: scored,
     skipped,
   };
+}
+
+export function decideMeldRoleRoute(input: {
+  readonly settings: MeldSettings;
+  readonly role: MeldWorkflowRole;
+  readonly requested?: ModelSelection | undefined;
+  readonly currentInstanceId: ProviderInstanceId;
+  readonly candidates: ReadonlyArray<MeldRoutingCandidate>;
+  readonly taskText?: string | undefined;
+  readonly attachmentCount?: number | undefined;
+}): MeldRoutingDecision | undefined {
+  const roleConfig = input.settings.workflow.roles[input.role];
+  if (roleConfig?.enabled === false) return undefined;
+  const allowlist = new Set(roleConfig?.providerAllowlist ?? []);
+  const denylist = new Set(roleConfig?.providerDenylist ?? []);
+  const filteredCandidates = input.candidates.filter((candidate) => {
+    if (allowlist.size > 0 && !allowlist.has(candidate.instanceId)) return false;
+    if (denylist.has(candidate.instanceId)) return false;
+    return true;
+  });
+  return decideMeldRoute({
+    settings: {
+      ...input.settings,
+      routingPolicy: routingPolicyForRole(input.role, roleConfig?.modelTier),
+    },
+    requested: input.requested,
+    currentInstanceId: input.currentInstanceId,
+    candidates: filteredCandidates,
+    taskText: input.taskText,
+    attachmentCount: input.attachmentCount,
+  });
 }
 
 export function normalizeProviderRateLimits(raw: unknown): MeldQuotaState | undefined {
@@ -193,6 +230,61 @@ export function normalizeProviderRateLimits(raw: unknown): MeldQuotaState | unde
     cooldownUntil,
     confidence: confidenceValue(raw.confidence),
     source: stringValue(raw.source) ?? "provider",
+  };
+}
+
+export function meldRemainingQuotaFraction(state: MeldQuotaState | undefined): number | undefined {
+  if (!state) return undefined;
+  const fractions = state.windows
+    .map(remainingFraction)
+    .filter((value): value is number => value !== undefined);
+  return fractions.length === 0 ? undefined : Math.min(...fractions);
+}
+
+export function classifyMeldQuotaRisk(input: {
+  readonly state?: MeldQuotaState | undefined;
+  readonly settings: MeldSettings;
+}): MeldQuotaRisk {
+  const remaining = meldRemainingQuotaFraction(input.state);
+  if (remaining === undefined) return "ok";
+  const hardRoute = input.settings.workflow.quotaHardRouteRemainingFraction;
+  const warn = input.settings.workflow.quotaWarnRemainingFraction;
+  if (remaining <= hardRoute) return "hard-route";
+  if (remaining <= warn) return "warn";
+  return "ok";
+}
+
+export function buildMeldHandoffPacket(input: {
+  readonly originalGoal: string;
+  readonly acceptedPlanMarkdown: string;
+  readonly currentTask: string;
+  readonly priorAgentSummary?: string | undefined;
+  readonly changedFiles?: ReadonlyArray<string> | undefined;
+  readonly checksRun?: ReadonlyArray<string> | undefined;
+  readonly knownFailures?: ReadonlyArray<string> | undefined;
+  readonly selectedModel: ModelSelection;
+  readonly fromProviderInstanceId?: ProviderInstanceId | undefined;
+  readonly toProviderInstanceId: ProviderInstanceId;
+  readonly role: MeldWorkflowRole;
+}): MeldWorkflowHandoffPacket {
+  const roleDefinition = MELD_AGENT_ROLE_DEFINITIONS[input.role];
+  return {
+    originalGoal: input.originalGoal,
+    acceptedPlanMarkdown: input.acceptedPlanMarkdown,
+    currentTask: input.currentTask,
+    priorAgentSummary: input.priorAgentSummary?.trim() || "No prior agent summary was reported.",
+    changedFiles: Array.from(input.changedFiles ?? []),
+    checksRun: Array.from(input.checksRun ?? []),
+    knownFailures: Array.from(input.knownFailures ?? []),
+    continuationInstructions: [
+      roleDefinition.invocationInstructions,
+      "Continue from this handoff packet. Preserve the accepted plan, avoid repeating completed work, and report changed files, checks, failures, and next steps.",
+    ].join("\n\n"),
+    selectedModel: input.selectedModel,
+    ...(input.fromProviderInstanceId !== undefined
+      ? { fromProviderInstanceId: input.fromProviderInstanceId }
+      : {}),
+    toProviderInstanceId: input.toProviderInstanceId,
   };
 }
 
@@ -245,6 +337,28 @@ function scoreCandidate(
     quotaPressure: Number(pressure.toFixed(4)),
     reasons,
   };
+}
+
+function routingPolicyForRole(
+  role: MeldWorkflowRole,
+  modelTier: "balanced" | "economy" | "frontier" | undefined,
+): MeldSettings["routingPolicy"] {
+  if (modelTier === "frontier") return "quality_first";
+  if (modelTier === "economy") return "cost_saver";
+  if (modelTier === "balanced") return "balanced";
+  switch (role) {
+    case "architect":
+    case "reviewer":
+      return "quality_first";
+    case "docs_researcher":
+    case "qa_verifier":
+    case "repair":
+      return "balanced";
+    case "code_mapper":
+    case "worker":
+    default:
+      return "cost_saver";
+  }
 }
 
 function isPinnedSelection(

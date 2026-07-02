@@ -3,8 +3,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   candidateModelSelection,
+  classifyMeldQuotaRisk,
   classifyMeldTaskImportance,
   decideMeldRoute,
+  decideMeldRoleRoute,
   normalizeProviderRateLimits,
   type MeldRoutingCandidate,
 } from "./MeldRouter.ts";
@@ -19,6 +21,15 @@ const settings = (overrides: Partial<MeldSettings> = {}): MeldSettings => ({
   quotaPolicy: "conserve",
   verification: "important_only",
   providerOverrides: {},
+  workflow: {
+    mode: "guided",
+    maxParallelWorkers: 3,
+    maxDepth: 1,
+    quotaWarnRemainingFraction: 0.1,
+    quotaHardRouteRemainingFraction: 0.05,
+    allowRepair: true,
+    roles: {},
+  },
   ...overrides,
 });
 
@@ -116,6 +127,67 @@ describe("MeldRouter", () => {
     expect(state?.windows[0]?.window).toBe("5h");
     expect(state?.windows[0]?.remaining).toBe(72);
     expect(state?.windows[1]?.window).toBe("7d");
+  });
+
+  it("classifies quota warning and hard-route thresholds", () => {
+    const baseState = {
+      windows: [
+        {
+          window: "5h" as const,
+          used: 90,
+          limit: 100,
+          remaining: 10,
+          confidence: "exact" as const,
+          source: "test",
+        },
+      ],
+      confidence: "exact" as const,
+      source: "test",
+    };
+
+    expect(classifyMeldQuotaRisk({ state: baseState, settings: settings() })).toBe("warn");
+    expect(
+      classifyMeldQuotaRisk({
+        state: {
+          ...baseState,
+          windows: [{ ...baseState.windows[0]!, used: 96, remaining: 4 }],
+        },
+        settings: settings(),
+      }),
+    ).toBe("hard-route");
+  });
+
+  it("honors disabled role settings", () => {
+    const current = ProviderInstanceId.make("codex");
+    const decision = decideMeldRoleRoute({
+      settings: settings({
+        workflow: {
+          mode: "guided",
+          maxParallelWorkers: 3,
+          maxDepth: 1,
+          quotaWarnRemainingFraction: 0.1,
+          quotaHardRouteRemainingFraction: 0.05,
+          allowRepair: true,
+          roles: {
+            worker: {
+              enabled: false,
+              modelTier: "economy",
+              providerAllowlist: [],
+              providerDenylist: [],
+              sandboxMode: "workspace-write",
+              approvalPolicy: "on-failure",
+              maxParallel: 1,
+              invocationInstructions: "",
+            },
+          },
+        },
+      }),
+      role: "worker",
+      currentInstanceId: current,
+      candidates: [candidate("codex", codex), candidate("opencode", opencode)],
+    });
+
+    expect(decision).toBeUndefined();
   });
 
   it("selects provider default model when changing driver kind", () => {

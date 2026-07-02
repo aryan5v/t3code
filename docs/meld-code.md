@@ -22,6 +22,23 @@ The router considers:
 
 When Smart Mode chooses a provider, the service persists the chosen model selection and routing metadata in the provider session directory.
 
+## Multi-Agent Workflow
+
+Meld workflow contracts live in `packages/contracts/src/meldWorkflow.ts`. The first workflow slice models a provider-agnostic team with these roles:
+
+- `architect`: frontier planner, read-only.
+- `code_mapper`: read-only repo explorer.
+- `worker`: bounded implementation agent.
+- `qa_verifier`: verification/check runner.
+- `reviewer`: frontier final code reviewer.
+- `docs_researcher` and `repair`: optional support roles for docs-sensitive work and one repair pass.
+
+`apps/server/src/meld/MeldWorkflowOrchestrator.ts` owns the v1 scheduler and prompt/handoff builders. It is intentionally provider-service-compatible: it produces role-specific prompts, model selections, ready-task batches, review prompts, and reroute handoff packets without depending on a provider-specific adapter.
+
+Workflow mode defaults to `guided`; `auto` is opt-in and `manual` remains available. Worker fan-out uses a pool: ready tasks start as soon as slots are available, bounded by `meld.workflow.maxParallelWorkers`. Depth is capped at `1`.
+
+`apps/web/src/components/meld/MeldWorkflowBoard.tsx` renders a workflow snapshot as planner/worker/verifier/reviewer status rows for the upcoming kickoff surface.
+
 ## Quota Model
 
 Quota state is normalized to windows shaped as:
@@ -47,15 +64,16 @@ Meld Code adds these runtime events:
 
 - `meld.routing.decision`: records selected provider/model, task importance, policy labels, reasons, and scored candidates.
 - `meld.verification.completed`: reserved for verifier/repair follow-up work.
+- `meld.workflow.started`, `meld.plan.proposed`, `meld.task.assigned`, `meld.task.completed`, `meld.agent.rerouted`, and `meld.review.completed`: workflow-level planner, worker, reroute, and review receipts.
 
 The service also emits upstream-compatible `model.rerouted` events when Smart Mode selects a different provider instance than the thread's current binding.
 
 ## Next Backend Work
 
-The current implementation is the routing substrate. The next backend pieces are:
+The current implementation covers routing, workflow contracts, role scheduling, handoff packets, and a UI board projection. The next backend pieces are:
 
-- verifier execution using the `verification` policy in server settings
-- repair turns when verification fails
+- RPC/persistence wiring for durable workflow snapshots
+- provider-session execution of orchestrator-generated planner, worker, verifier, reviewer, and repair prompts
 - durable quota persistence across server restarts
 - richer provider usage import from Meld backend traces
-- UI controls for Smart Mode, quota overrides, and provider pinning
+- kickoff controls for approving plans, switching Auto Mode, pausing workers, pinning providers, and rerouting live tasks
