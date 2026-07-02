@@ -188,6 +188,8 @@ const ProviderRuntimeEventType = Schema.Literals([
   "mcp.status.updated",
   "mcp.oauth.completed",
   "model.rerouted",
+  "meld.routing.decision",
+  "meld.verification.completed",
   "config.warning",
   "deprecation.notice",
   "files.persisted",
@@ -238,6 +240,8 @@ const AccountRateLimitsUpdatedType = Schema.Literal("account.rate-limits.updated
 const McpStatusUpdatedType = Schema.Literal("mcp.status.updated");
 const McpOauthCompletedType = Schema.Literal("mcp.oauth.completed");
 const ModelReroutedType = Schema.Literal("model.rerouted");
+const MeldRoutingDecisionType = Schema.Literal("meld.routing.decision");
+const MeldVerificationCompletedType = Schema.Literal("meld.verification.completed");
 const ConfigWarningType = Schema.Literal("config.warning");
 const DeprecationNoticeType = Schema.Literal("deprecation.notice");
 const FilesPersistedType = Schema.Literal("files.persisted");
@@ -557,6 +561,27 @@ const ModelReroutedPayload = Schema.Struct({
   reason: TrimmedNonEmptyStringSchema,
 });
 export type ModelReroutedPayload = typeof ModelReroutedPayload.Type;
+
+const MeldRoutingDecisionPayload = Schema.Struct({
+  chosenProviderInstanceId: ProviderInstanceId,
+  chosenModel: TrimmedNonEmptyStringSchema,
+  requestedProviderInstanceId: Schema.optional(ProviderInstanceId),
+  requestedModel: Schema.optional(TrimmedNonEmptyStringSchema),
+  taskImportance: Schema.Literals(["low", "normal", "high", "critical"]),
+  policy: TrimmedNonEmptyStringSchema,
+  quotaPolicy: TrimmedNonEmptyStringSchema,
+  reasons: Schema.Array(TrimmedNonEmptyStringSchema),
+  candidates: Schema.Array(Schema.Unknown),
+});
+export type MeldRoutingDecisionPayload = typeof MeldRoutingDecisionPayload.Type;
+
+const MeldVerificationCompletedPayload = Schema.Struct({
+  verifierProviderInstanceId: ProviderInstanceId,
+  passed: Schema.Boolean,
+  confidence: Schema.Number,
+  critique: Schema.optional(TrimmedNonEmptyStringSchema),
+});
+export type MeldVerificationCompletedPayload = typeof MeldVerificationCompletedPayload.Type;
 
 const ConfigWarningPayload = Schema.Struct({
   summary: TrimmedNonEmptyStringSchema,
@@ -921,6 +946,22 @@ const ProviderRuntimeModelReroutedEvent = Schema.Struct({
 });
 export type ProviderRuntimeModelReroutedEvent = typeof ProviderRuntimeModelReroutedEvent.Type;
 
+const ProviderRuntimeMeldRoutingDecisionEvent = Schema.Struct({
+  ...ProviderRuntimeEventBase.fields,
+  type: MeldRoutingDecisionType,
+  payload: MeldRoutingDecisionPayload,
+});
+export type ProviderRuntimeMeldRoutingDecisionEvent =
+  typeof ProviderRuntimeMeldRoutingDecisionEvent.Type;
+
+const ProviderRuntimeMeldVerificationCompletedEvent = Schema.Struct({
+  ...ProviderRuntimeEventBase.fields,
+  type: MeldVerificationCompletedType,
+  payload: MeldVerificationCompletedPayload,
+});
+export type ProviderRuntimeMeldVerificationCompletedEvent =
+  typeof ProviderRuntimeMeldVerificationCompletedEvent.Type;
+
 const ProviderRuntimeConfigWarningEvent = Schema.Struct({
   ...ProviderRuntimeEventBase.fields,
   type: ConfigWarningType,
@@ -1007,6 +1048,8 @@ export const ProviderRuntimeEventV2 = Schema.Union([
   ProviderRuntimeMcpStatusUpdatedEvent,
   ProviderRuntimeMcpOauthCompletedEvent,
   ProviderRuntimeModelReroutedEvent,
+  ProviderRuntimeMeldRoutingDecisionEvent,
+  ProviderRuntimeMeldVerificationCompletedEvent,
   ProviderRuntimeConfigWarningEvent,
   ProviderRuntimeDeprecationNoticeEvent,
   ProviderRuntimeFilesPersistedEvent,

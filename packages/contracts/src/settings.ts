@@ -325,7 +325,7 @@ export const OpenCodeSettings = makeProviderSettingsSchema(
       Schema.withDecodingDefault(Effect.succeed("")),
       Schema.annotateKey({
         title: "Server URL",
-        description: "Leave blank to let T3 Code spawn the server when needed.",
+        description: "Leave blank to let Meld Code spawn the server when needed.",
         providerSettingsForm: {
           placeholder: "http://127.0.0.1:4096",
           clearWhenEmpty: "omit",
@@ -360,6 +360,42 @@ export const ObservabilitySettings = Schema.Struct({
   otlpMetricsUrl: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
 });
 export type ObservabilitySettings = typeof ObservabilitySettings.Type;
+
+export const MeldRoutingPolicy = Schema.Literals(["cost_saver", "balanced", "quality_first"]);
+export type MeldRoutingPolicy = typeof MeldRoutingPolicy.Type;
+
+export const MeldQuotaPolicy = Schema.Literals(["conserve", "use_available", "manual"]);
+export type MeldQuotaPolicy = typeof MeldQuotaPolicy.Type;
+
+export const MeldVerificationPolicy = Schema.Literals(["off", "important_only", "always"]);
+export type MeldVerificationPolicy = typeof MeldVerificationPolicy.Type;
+
+export const MeldProviderOverride = Schema.Struct({
+  priority: Schema.Number.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
+  cooldownUntil: Schema.optionalKey(TrimmedString),
+  maxParallelTurns: Schema.optionalKey(Schema.Int),
+  allowVerification: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  allowRepair: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  quotaBuckets: Schema.optionalKey(Schema.Unknown),
+});
+export type MeldProviderOverride = typeof MeldProviderOverride.Type;
+
+export const MeldSettings = Schema.Struct({
+  smartMode: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  routingPolicy: MeldRoutingPolicy.pipe(
+    Schema.withDecodingDefault(Effect.succeed("balanced" as const)),
+  ),
+  quotaPolicy: MeldQuotaPolicy.pipe(
+    Schema.withDecodingDefault(Effect.succeed("conserve" as const)),
+  ),
+  verification: MeldVerificationPolicy.pipe(
+    Schema.withDecodingDefault(Effect.succeed("important_only" as const)),
+  ),
+  providerOverrides: Schema.Record(ProviderInstanceId, MeldProviderOverride).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
+});
+export type MeldSettings = typeof MeldSettings.Type;
 
 export const DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL = Duration.seconds(30);
 
@@ -408,6 +444,7 @@ export const ServerSettings = Schema.Struct({
   providerInstances: Schema.Record(ProviderInstanceId, ProviderInstanceConfig).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
+  meld: MeldSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   observability: ObservabilitySettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
 });
 export type ServerSettings = typeof ServerSettings.Type;
@@ -510,6 +547,27 @@ export const ServerSettingsPatch = Schema.Struct({
   newWorktreesStartFromOrigin: Schema.optionalKey(Schema.Boolean),
   addProjectBaseDirectory: Schema.optionalKey(TrimmedString),
   textGenerationModelSelection: Schema.optionalKey(ModelSelectionPatch),
+  meld: Schema.optionalKey(
+    Schema.Struct({
+      smartMode: Schema.optionalKey(Schema.Boolean),
+      routingPolicy: Schema.optionalKey(MeldRoutingPolicy),
+      quotaPolicy: Schema.optionalKey(MeldQuotaPolicy),
+      verification: Schema.optionalKey(MeldVerificationPolicy),
+      providerOverrides: Schema.optionalKey(
+        Schema.Record(
+          ProviderInstanceId,
+          Schema.Struct({
+            priority: Schema.optionalKey(Schema.Number),
+            cooldownUntil: Schema.optionalKey(TrimmedString),
+            maxParallelTurns: Schema.optionalKey(Schema.Int),
+            allowVerification: Schema.optionalKey(Schema.Boolean),
+            allowRepair: Schema.optionalKey(Schema.Boolean),
+            quotaBuckets: Schema.optionalKey(Schema.Unknown),
+          }),
+        ),
+      ),
+    }),
+  ),
   observability: Schema.optionalKey(
     Schema.Struct({
       otlpTracesUrl: Schema.optionalKey(TrimmedString),

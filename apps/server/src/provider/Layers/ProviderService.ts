@@ -13,6 +13,7 @@ import {
   ModelSelection,
   NonNegativeInt,
   ThreadId,
+  EventId,
   ProviderInterruptTurnInput,
   ProviderRespondToRequestInput,
   ProviderRespondToUserInputInput,
@@ -55,6 +56,15 @@ import * as ProviderEventLoggers from "./ProviderEventLoggers.ts";
 import * as AnalyticsService from "../../telemetry/AnalyticsService.ts";
 import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
 import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
+import * as ServerSettings from "../../serverSettings.ts";
+import {
+  candidateModelSelection,
+  decideMeldRoute,
+  normalizeProviderRateLimits,
+  type MeldQuotaState,
+  type MeldRoutingCandidate,
+  type MeldRoutingDecision,
+} from "../MeldRouter.ts";
 const isModelSelection = Schema.is(ModelSelection);
 
 /**
@@ -204,6 +214,7 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
 ) {
   const analytics = yield* Effect.service(AnalyticsService.AnalyticsService);
   const eventLoggers = yield* ProviderEventLoggers.ProviderEventLoggers;
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
   // Options-provided logger wins (test overrides); otherwise we take whatever
   // the `ProviderEventLoggers` tag exposes — `undefined` means "no canonical
   // log writer is attached", which downstream code already handles as a
@@ -213,7 +224,12 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
   const registry = yield* ProviderAdapterRegistry.ProviderAdapterRegistry;
   const directory = yield* ProviderSessionDirectory.ProviderSessionDirectory;
   const runtimeEventPubSub = yield* PubSub.unbounded<ProviderRuntimeEvent>();
+  const meldQuotaStates = yield* Ref.make(new Map<ProviderInstanceId, MeldQuotaState>());
+  const meldEventSequence = yield* Ref.make(0);
   const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
+  const nextMeldEventId = Ref.updateAndGet(meldEventSequence, (sequence) => sequence + 1).pipe(
+    Effect.map((sequence) => EventId.make(`meld-${sequence}`)),
+  );
   const prepareMcpSession = (threadId: ThreadId, providerInstanceId: ProviderInstanceId) =>
     McpSessionRegistry.issueActiveMcpCredential({ threadId, providerInstanceId }).pipe(
       Effect.tap((credential) =>
@@ -288,14 +304,25 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
     },
     event: ProviderRuntimeEvent,
   ): Effect.Effect<void> =>
-    Effect.sync(() => correlateRuntimeEventWithInstance(source, event)).pipe(
-      Effect.flatMap((canonicalEvent) =>
-        increment(providerRuntimeEventsTotal, {
-          provider: canonicalEvent.provider,
-          eventType: canonicalEvent.type,
-        }).pipe(Effect.andThen(publishRuntimeEvent(canonicalEvent))),
-      ),
-    );
+    Effect.gen(function* () {
+      const canonicalEvent = yield* Effect.sync(() =>
+        correlateRuntimeEventWithInstance(source, event),
+      );
+      if (canonicalEvent.type === "account.rate-limits.updated") {
+        const quotaState = normalizeProviderRateLimits(canonicalEvent.payload.rateLimits);
+        if (quotaState !== undefined) {
+          yield* Ref.update(meldQuotaStates, (states) => {
+            const next = new Map(states);
+            next.set(source.instanceId, quotaState);
+            return next;
+          });
+        }
+      }
+      yield* increment(providerRuntimeEventsTotal, {
+        provider: canonicalEvent.provider,
+        eventType: canonicalEvent.type,
+      }).pipe(Effect.andThen(publishRuntimeEvent(canonicalEvent)));
+    });
 
   // `subscribedAdapters` is our source-of-truth for "which instance adapters
   // are currently wired into the runtime event bus". It both tracks the set
@@ -519,6 +546,111 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
     );
   });
 
+  const publishMeldRoutingReceipts = (
+    decision: MeldRoutingDecision,
+    selectedProvider: ProviderDriverKind,
+    threadId: ThreadId,
+  ) =>
+    Effect.gen(function* () {
+      const createdAt = yield* nowIso;
+      const requested = decision.requested;
+      yield* publishRuntimeEvent({
+        eventId: yield* nextMeldEventId,
+        provider: selectedProvider,
+        providerInstanceId: decision.selected.instanceId,
+        threadId,
+        createdAt,
+        type: "meld.routing.decision",
+        payload: {
+          chosenProviderInstanceId: decision.selected.instanceId,
+          chosenModel: decision.selected.modelSelection.model,
+          ...(requested?.instanceId !== undefined
+            ? { requestedProviderInstanceId: requested.instanceId }
+            : {}),
+          ...(requested?.model !== undefined ? { requestedModel: requested.model } : {}),
+          taskImportance: decision.taskImportance,
+          policy: "meld-smart-mode",
+          quotaPolicy: "normalized-windows",
+          reasons: decision.reasons.length > 0 ? decision.reasons : ["selected"],
+          candidates: decision.candidates,
+        },
+      });
+      if (!decision.rerouted) return;
+      yield* publishRuntimeEvent({
+        eventId: yield* nextMeldEventId,
+        provider: selectedProvider,
+        providerInstanceId: decision.selected.instanceId,
+        threadId,
+        createdAt,
+        type: "model.rerouted",
+        payload: {
+          fromModel: requested?.model ?? "unknown",
+          toModel: decision.selected.modelSelection.model,
+          reason: decision.reasons.join("; ") || "Meld Smart Mode selected a better provider.",
+        },
+      });
+    });
+
+  const decideMeldSendTurnRoute = Effect.fn("decideMeldSendTurnRoute")(function* (input: {
+    readonly rawInput: ProviderSendTurnInput;
+    readonly routed: {
+      readonly adapter: ProviderAdapterShape<ProviderAdapterError>;
+      readonly instanceId: ProviderInstanceId;
+      readonly threadId: ThreadId;
+    };
+  }) {
+    const settings = yield* serverSettings.getSettings.pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("meld.routing.settings-read-failed", { cause }).pipe(
+          Effect.as(undefined),
+        ),
+      ),
+    );
+    if (settings === undefined) return undefined;
+    if (!settings.meld.smartMode) return undefined;
+    const currentInfo = yield* registry.getInstanceInfo(input.routed.instanceId);
+    const quotaStates = yield* Ref.get(meldQuotaStates);
+    const adapterEntries = yield* getAdapterEntries;
+    const candidates = yield* Effect.forEach(
+      adapterEntries,
+      ([instanceId, adapter]) =>
+        Effect.gen(function* () {
+          const info = yield* registry.getInstanceInfo(instanceId);
+          const hasActiveSession =
+            instanceId === input.routed.instanceId
+              ? true
+              : yield* adapter.hasSession(input.rawInput.threadId);
+          const override = settings.meld.providerOverrides[instanceId];
+          const quotaState =
+            quotaStates.get(instanceId) ?? normalizeProviderRateLimits(override?.quotaBuckets);
+          return {
+            instanceId,
+            driverKind: info.driverKind,
+            displayName: info.displayName,
+            enabled: info.enabled,
+            hasActiveSession,
+            modelSelection: candidateModelSelection({
+              requested: input.rawInput.modelSelection,
+              candidateInstanceId: instanceId,
+              candidateDriverKind: info.driverKind,
+              currentDriverKind: currentInfo.driverKind,
+            }),
+            quotaState,
+            priority: override?.priority,
+          } satisfies MeldRoutingCandidate;
+        }),
+      { concurrency: "unbounded" },
+    );
+    return decideMeldRoute({
+      settings: settings.meld,
+      requested: input.rawInput.modelSelection,
+      currentInstanceId: input.routed.instanceId,
+      taskText: input.rawInput.input,
+      attachmentCount: input.rawInput.attachments?.length ?? 0,
+      candidates,
+    });
+  });
+
   const startSession: ProviderServiceMethod<"startSession"> = Effect.fn("startSession")(
     function* (threadId, rawInput) {
       const parsed = yield* decodeInputOrValidationError({
@@ -556,7 +688,7 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
         if (!instanceInfo.enabled) {
           return yield* toValidationError(
             "ProviderService.startSession",
-            `Provider instance '${resolvedInstanceId}' is disabled in T3 Code settings.`,
+            `Provider instance '${resolvedInstanceId}' is disabled in Meld Code settings.`,
           );
         }
         const persistedBinding = Option.getOrUndefined(yield* directory.getBinding(threadId));
@@ -673,32 +805,60 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
         operation: "ProviderService.sendTurn",
         allowRecovery: true,
       });
-      metricProvider = routed.adapter.provider;
-      metricModel = input.modelSelection?.model;
+      const meldDecision = yield* decideMeldSendTurnRoute({ rawInput: input, routed });
+      const selectedInstanceId = meldDecision?.selected.instanceId ?? routed.instanceId;
+      const selectedAdapter =
+        selectedInstanceId === routed.instanceId
+          ? routed.adapter
+          : yield* registry.getByInstance(selectedInstanceId);
+      const selectedInput =
+        meldDecision === undefined
+          ? input
+          : { ...input, modelSelection: meldDecision.selected.modelSelection };
+      metricProvider = selectedAdapter.provider;
+      metricModel = selectedInput.modelSelection?.model;
       yield* Effect.annotateCurrentSpan({
-        "provider.kind": routed.adapter.provider,
-        ...(input.modelSelection?.model ? { "provider.model": input.modelSelection.model } : {}),
+        "provider.kind": selectedAdapter.provider,
+        "provider.instance_id": selectedInstanceId,
+        ...(selectedInput.modelSelection?.model
+          ? { "provider.model": selectedInput.modelSelection.model }
+          : {}),
       });
-      const turn = yield* routed.adapter.sendTurn(input);
+      if (meldDecision !== undefined) {
+        yield* publishMeldRoutingReceipts(meldDecision, selectedAdapter.provider, input.threadId);
+      }
+      const turn = yield* selectedAdapter.sendTurn(selectedInput);
       yield* directory.upsert({
         threadId: input.threadId,
-        provider: routed.adapter.provider,
-        providerInstanceId: routed.instanceId,
+        provider: selectedAdapter.provider,
+        providerInstanceId: selectedInstanceId,
         status: "running",
         ...(turn.resumeCursor !== undefined ? { resumeCursor: turn.resumeCursor } : {}),
         runtimePayload: {
-          ...(input.modelSelection !== undefined ? { modelSelection: input.modelSelection } : {}),
+          ...(selectedInput.modelSelection !== undefined
+            ? { modelSelection: selectedInput.modelSelection }
+            : {}),
           activeTurnId: turn.turnId,
           lastRuntimeEvent: "provider.sendTurn",
           lastRuntimeEventAt: yield* nowIso,
+          ...(meldDecision !== undefined
+            ? {
+                meldRouting: {
+                  rerouted: meldDecision.rerouted,
+                  reasons: meldDecision.reasons,
+                  taskImportance: meldDecision.taskImportance,
+                },
+              }
+            : {}),
         },
       });
       yield* analytics.record("provider.turn.sent", {
-        provider: routed.adapter.provider,
-        model: input.modelSelection?.model,
+        provider: selectedAdapter.provider,
+        model: selectedInput.modelSelection?.model,
         interactionMode: input.interactionMode,
         attachmentCount: input.attachments.length,
         hasInput: typeof input.input === "string" && input.input.trim().length > 0,
+        meldRerouted: meldDecision?.rerouted ?? false,
       });
       return turn;
     }).pipe(

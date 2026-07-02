@@ -4,10 +4,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/pingdotgg/t3code",
+    "url": "https://github.com/aryan5v/t3code",
     "directory": "apps/server"
   },
   "bin": {
+    "meld-code": "./dist/bin.mjs",
+    "meld": "./dist/bin.mjs",
     "t3": "./dist/bin.mjs"
   },
   "files": [
